@@ -1,0 +1,10 @@
+<component name="libraryTable">
+  <library name="tokenizers3">
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/dist/PlagiarismDetector.app/Contents/Resources/nltk_data/tokenizers/punkt_tab.zip!/" />
+      <root url="jar://$PROJECT_DIR$/dist/PlagiarismDetector.app/Contents/Resources/nltk_data/tokenizers/punkt.zip!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES />
+  </library>
+</component>

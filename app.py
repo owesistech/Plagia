@@ -1,10 +1,24 @@
 import streamlit as st
 import pandas as pd
+import sys
+from pathlib import Path
 import nltk
-nltk.download('punkt')
+if getattr(sys, "frozen", False):
+    nltk.data.path.append(str(Path(sys._MEIPASS) / "nltk_data"))
+try:
+    nltk.data.find('tokenizers/punkt_tab/english')
+except LookupError:
+    nltk.download('punkt_tab')
 from nltk import tokenize
 from bs4 import BeautifulSoup
+import os
 import requests
+from dotenv import load_dotenv
+from requests.exceptions import RequestException
+
+load_dotenv()
+if getattr(sys, "frozen", False):
+    load_dotenv(Path(sys._MEIPASS) / ".env")
 from sklearn.feature_extraction.text import CountVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 import io
@@ -16,25 +30,28 @@ def get_sentences(text):
     sentences = tokenize.sent_tokenize(text)
     return sentences
 
-def get_url(sentence):
-    base_url = 'https://www.google.com/search?q='
-    query = sentence
-    query = query.replace(' ', '+')
-    url = base_url + query
-    headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/74.0.3729.169 Safari/537.36'}
-    res = requests.get(url, headers=headers)
-    soup = BeautifulSoup(res.text, 'html.parser')
-    divs = soup.find_all('div', class_='yuRUbf')
-    urls = []
-    for div in divs:
-        a = div.find('a')
-        urls.append(a['href'])
-    if len(urls) == 0:
+def search_web(sentence):
+    api_key = os.getenv("SERPER_API_KEY")
+    if api_key:
+        try:
+            res = requests.post(
+                "https://google.serper.dev/search",
+                json={"q": sentence},
+                headers={"X-API-KEY": api_key},
+                timeout=10,
+            )
+            res.raise_for_status()
+            items = res.json().get("organic", [])
+            for item in items:
+                link = item.get("link", "")
+                if "youtube.com" not in link:
+                    return link
+        except RequestException as e:
+            st.write(f"⚠️ Search API error: {e}")
         return None
-    elif "youtube" in urls[0]:
-        return None
-    else:
-        return urls[0]
+
+    st.write("⚠️ Set SERPER_API_KEY in .env for web search")
+    return None
 
 def read_text_file(file):
     content = ""
@@ -65,7 +82,10 @@ def get_text_from_file(uploaded_file):
     return content
 
 def get_text(url):
-    response = requests.get(url)
+    try:
+        response = requests.get(url, timeout=10)
+    except RequestException:
+        return ""
     soup = BeautifulSoup(response.text, 'html.parser')
     text = ' '.join(map(lambda p: p.text, soup.find_all('p')))
     return text
@@ -162,10 +182,12 @@ else:
             filenames.append(uploaded_file.name)
     text = " ".join(texts)
 
+sentences_to_check = []
+if option != 'Find similarities between files' and text:
+    sentences_to_check = [s for s in get_sentences(text) if len(s.strip()) > 40]
+    skip = st.number_input("Skip first N sentences", min_value=0, max_value=len(sentences_to_check), value=0)
+
 if st.button('Check for plagiarism or find similarities'):
-    st.write("""
-    ### Checking for plagiarism or finding similarities...
-    """)
     if not text:
         st.write("""
         ### No text found for plagiarism check or finding similarities.
@@ -173,7 +195,8 @@ if st.button('Check for plagiarism or find similarities'):
         st.stop()
     
     if option == 'Find similarities between files':
-        similarities = get_similarity_list(texts, filenames)
+        with st.status("Comparing files..."):
+            similarities = get_similarity_list(texts, filenames)
         df = pd.DataFrame(similarities, columns=['File 1', 'File 2', 'Similarity'])
         df = df.sort_values(by=['Similarity'], ascending=False)
         # Plotting interactive graphs
@@ -186,18 +209,24 @@ if st.button('Check for plagiarism or find similarities'):
         plot_3d_scatter(df)
         plot_violin(df)
     else:
-        sentences = get_sentences(text)
-        url = []
-        for sentence in sentences:
-            url.append(get_url(sentence))
+        sentences = sentences_to_check[skip:]
+        with st.status("Searching the web for plagiarism...", expanded=True) as status:
+            st.write(f"Checking **{len(sentences)}** sentences")
+            url = []
+            progress = st.progress(0)
+            for i, sentence in enumerate(sentences):
+                st.write(f"Searching: _{sentence[:80]}{'...' if len(sentence) > 80 else ''}_")
+                url.append(search_web(sentence))
+                progress.progress((i + 1) / len(sentences))
+            status.update(label="Checking similarity...", state="running")
 
-        if None in url:
-            st.write("""
-            ### No plagiarism detected!
-            """)
-            st.stop()
+            if all(u is None for u in url):
+                st.write("""
+                ### No plagiarism detected!
+                """)
+                st.stop()
 
-        similarity_list = get_similarity_list2(text, url)
+            similarity_list = get_similarity_list2(text, url)
         df = pd.DataFrame({'Sentence': sentences, 'URL': url, 'Similarity': similarity_list})
         df = df.sort_values(by=['Similarity'], ascending=True)
     
