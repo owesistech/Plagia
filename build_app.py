@@ -14,7 +14,7 @@ import platform
 from pathlib import Path
 
 HERE = Path(__file__).parent
-APP_NAME = "PlagiarismDetector"
+APP_NAME = "Plagia"
 
 
 def find_package_path(package_name: str) -> str:

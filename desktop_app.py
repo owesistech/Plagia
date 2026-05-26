@@ -1,6 +1,6 @@
 import os
 import sys
-import threading
+import subprocess
 import time
 import socket
 from pathlib import Path
@@ -32,36 +32,32 @@ def _app_path() -> Path:
 
 
 def _start_streamlit(app_script: str, port: int) -> None:
-    import streamlit.web.bootstrap as bootstrap
-    import streamlit.web.bootstrap as b_mod
-
-    from streamlit import config
-    config.set_option("server.port", port)
-    config.set_option("server.headless", True)
-    config.set_option("browser.gatherUsageStats", False)
-    config.set_option("server.enableCORS", False)
-    config.set_option("server.enableXsrfProtection", False)
-
-    # signal.signal() only works in the main thread — disable it here
-    b_mod._set_up_signal_handler = lambda server: None
-
-    bootstrap.run(app_script, False, [], {})
+    env = os.environ.copy()
+    env["STREAMLIT_SERVER_PORT"] = str(port)
+    env["STREAMLIT_SERVER_HEADLESS"] = "true"
+    env["STREAMLIT_BROWSER_GATHERUSAGESTATS"] = "false"
+    env["STREAMLIT_SERVER_ENABLECORS"] = "false"
+    env["STREAMLIT_SERVER_ENABLE_XSRF_PROTECTION"] = "false"
+    
+    subprocess.Popen(
+        [sys.executable, "-m", "streamlit", "run", app_script],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def main():
     port = _get_available_port()
     app_script = str(_app_path())
-    server_thread = threading.Thread(
-        target=_start_streamlit, args=(app_script, port), daemon=True
-    )
-    server_thread.start()
+    _start_streamlit(app_script, port)
 
     if not _wait_for_port(port):
         print("Failed to start the application server.")
         sys.exit(1)
 
     webview.create_window(
-        "Plagiarism Detector",
+        "Plagia",
         f"http://127.0.0.1:{port}",
         width=1280,
         height=800,
